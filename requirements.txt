@@ -1,0 +1,12 @@
+# Core ML and Image Processing
+tensorflow
+opencv-python
+numpy<2.0
+scipy
+matplotlib
+
+# Web Server
+tornado
+
+# Pinning protobuf to a version compatible with TensorFlow
+protobuf==3.20.3

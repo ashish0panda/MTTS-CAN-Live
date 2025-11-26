@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Live Vitals Monitor</title>
+    <style>
+        body { font-family: sans-serif; text-align: center; background: #f0f0f0; padding: 20px; }
+        .container { max-width: 800px; margin: 0 auto; background: white; padding: 20px; border-radius: 8px; box-shadow: 0 2px 10px rgba(0,0,0,0.1); }
+        #videoElement { width: 100%; max-width: 640px; border-radius: 8px; transform: scaleX(-1); /* Mirror mode */ }
+        .bpm-display { font-size: 3rem; color: #e74c3c; margin: 20px 0; font-weight: bold; }
+        .status { color: #7f8c8d; margin-bottom: 10px; }
+        canvas { display: none; } /* Hidden canvas for frame capture */
+        button { padding: 10px 20px; font-size: 1.2rem; background: #3498db; color: white; border: none; border-radius: 4px; cursor: pointer; }
+        button:hover { background: #2980b9; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h1>Live Heart Rate Monitor</h1>
+    <div class="status" id="status">Ready to connect...</div>
+
+    <video id="videoElement" autoplay playsinline></video>
+    <canvas id="canvasOutput"></canvas>
+
+    <div class="bpm-display">
+        <span id="bpmValue">--</span> <span style="font-size: 1rem;">BPM</span>
+    </div>
+    <div style="color: #999; font-size: 0.9rem;">Client FPS: <span id="fpsValue">--</span></div>
+
+    <button id="startBtn">Start Camera</button>
+</div>
+
+<script>
+    const video = document.getElementById('videoElement');
+    const canvas = document.getElementById('canvasOutput');
+    const ctx = canvas.getContext('2d');
+    const statusDiv = document.getElementById('status');
+    const bpmValue = document.getElementById('bpmValue');
+    const fpsDisplay = document.getElementById('fpsValue');
+    const startBtn = document.getElementById('startBtn');
+
+    let ws;
+    let streamActive = false;
+    let lastFrameTime = 0;
+    let fpsValues = [];
+
+    function connectWebSocket() {
+        const protocol = window.location.protocol === 'https:' ? 'wss://' : 'ws://';
+        ws = new WebSocket(protocol + window.location.host + "/ws");
+
+        ws.onopen = () => {
+            statusDiv.innerText = "Connected to server.";
+        };
+
+        ws.onmessage = (event) => {
+            const data = JSON.parse(event.data);
+            if (data.bpm) {
+                bpmValue.innerText = data.bpm.toFixed(1);
+            }
+        };
+
+        ws.onclose = () => {
+            statusDiv.innerText = "Disconnected. Reconnecting...";
+            setTimeout(connectWebSocket, 2000);
+        };
+    }
+
+    startBtn.addEventListener('click', async () => {
+        try {
+            const stream = await navigator.mediaDevices.getUserMedia({ video: { width: 320, height: 240 } });
+            video.srcObject = stream;
+            streamActive = true;
+            startBtn.style.display = 'none';
+            statusDiv.innerText = "Camera active. Analyzing...";
+
+            connectWebSocket();
+            lastFrameTime = performance.now();
+            requestAnimationFrame(sendFrame);
+        } catch (err) {
+            console.error("Error accessing camera: ", err);
+            statusDiv.innerText = "Error accessing camera. Please allow permissions.";
+        }
+    });
+
+    function sendFrame() {
+        if (!streamActive || !ws || ws.readyState !== WebSocket.OPEN) {
+            requestAnimationFrame(sendFrame);
+            return;
+        }
+
+        const now = performance.now();
+        const dt = now - lastFrameTime;
+        lastFrameTime = now;
+
+        // Calculate instantaneous FPS
+        let currentFps = 1000 / dt;
+
+        // Simple smoothing for FPS to avoid jitter sending crazy values
+        fpsValues.push(currentFps);
+        if (fpsValues.length > 10) fpsValues.shift();
+        const avgFps = fpsValues.reduce((a, b) => a + b) / fpsValues.length;
+
+        fpsDisplay.innerText = avgFps.toFixed(1);
+
+        if (video.videoWidth > 0 && video.videoHeight > 0) {
+            canvas.width = video.videoWidth;
+            canvas.height = video.videoHeight;
+
+            // Draw video frame to canvas
+            ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+
+            // Convert to base64 (JPEG for speed)
+            const dataURL = canvas.toDataURL('image/jpeg', 0.5);
+
+            // SEND FPS WITH IMAGE
+            ws.send(JSON.stringify({
+                image: dataURL,
+                fps: avgFps
+            }));
+        }
+
+        // Throttle to ~30 FPS max to prevent network overload,
+        // but we rely on the avgFps calculation for accuracy.
+        setTimeout(() => {
+            requestAnimationFrame(sendFrame);
+        }, 30);
+    }
+</script>
+
+</body>
+</html>
