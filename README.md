@@ -20,6 +20,7 @@ This application is based on the research presented in the following paper:
 - **Publication:** NeurIPS 2020
 - **Paper Link:** <https://papers.nips.cc/paper/2020/file/e1228be46de6a0234ac22ded31417bc7-Paper.pdf>
 
+## Live Demo - https://huggingface.co/spaces/ashishSitu/MTTS-CAN
 ## Project Overview
 
 This implementation focuses on a practical, real-time application of the concepts from the research paper. Key features and improvements include:
